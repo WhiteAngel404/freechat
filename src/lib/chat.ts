@@ -1,22 +1,32 @@
 'use client';
 
-import { collection, addDoc, query, where, orderBy, onSnapshot, doc, updateDoc, getDocs, serverTimestamp, Timestamp, limit, getDoc as getDocFirebase } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage } from './firebase';
+import { collection, query, where, orderBy, onSnapshot, doc, updateDoc, getDocs, serverTimestamp, setDoc } from 'firebase/firestore';
+import { db } from './firebase';
 import { Message, Chat, User } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
 
+const IMGBB_API_KEY = '4b17233db072761756aba1bd626ee4a1';
+
+export async function uploadToImgBB(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append('image', file);
+  formData.append('key', IMGBB_API_KEY);
+
+  const response = await fetch('https://api.imgbb.com/1/upload', {
+    method: 'POST',
+    body: formData,
+  });
+
+  const data = await response.json();
+  if (data.success) {
+    return data.data.url;
+  }
+  throw new Error('Failed to upload image');
+}
+
 export async function createChat(currentUserId: string, otherUserId: string, otherUser: User): Promise<string> {
-  const chatsRef = collection(db, 'chats');
-  
-  const existingChat = await query(
-    chatsRef,
-    where('participants', 'array-contains', currentUserId),
-    limit(1)
-  );
-  
   const q = query(
-    chatsRef,
+    collection(db, 'chats'),
     where('participants', 'array-contains', currentUserId)
   );
   
@@ -49,9 +59,7 @@ export async function sendMessage(chatId: string, senderId: string, text: string
   let imageURL: string | undefined;
   
   if (imageFile) {
-    const storageRef = ref(storage, `images/${chatId}/${messageId}`);
-    await uploadBytes(storageRef, imageFile);
-    imageURL = await getDownloadURL(storageRef);
+    imageURL = await uploadToImgBB(imageFile);
   }
   
   const message: Omit<Message, 'id'> = {
@@ -159,11 +167,4 @@ export async function createGroup(currentUserId: string, participantIds: string[
   });
   
   return chatId;
-}
-
-export async function uploadFile(file: File, chatId: string): Promise<string> {
-  const fileId = uuidv4();
-  const storageRef = ref(storage, `files/${chatId}/${fileId}`);
-  await uploadBytes(storageRef, file);
-  return await getDownloadURL(storageRef);
 }
